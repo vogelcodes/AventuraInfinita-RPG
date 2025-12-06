@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bangers", cursive;
+  --font-body: "Nunito", sans-serif;
+}

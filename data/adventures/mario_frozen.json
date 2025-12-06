@@ -1,0 +1,53 @@
+{
+    "id": "mario-frozen-xmas",
+    "title": "Mario x Frozen: O Resgate de Natal",
+    "summary": "Bowser roubou os presentes do Papai Noel! Mario e Elsa precisam salvar o Natal.",
+    "scenes": [
+        {
+            "id": "scene-1",
+            "title": "O Trenó Caído",
+            "description": "Os heróis encontram o trenó do Papai Noel virado na neve. Goombas com chifres de rena estão roendo as cordas!",
+            "enemies": [
+                {
+                    "name": "Goomba Rena 1",
+                    "hp": 1,
+                    "maxHp": 1
+                },
+                {
+                    "name": "Goomba Rena 2",
+                    "hp": 1,
+                    "maxHp": 1
+                },
+                {
+                    "name": "Goomba Rena 3",
+                    "hp": 1,
+                    "maxHp": 1
+                }
+            ]
+        },
+        {
+            "id": "scene-2a",
+            "title": "A Pista de Esqui",
+            "description": "Uma descida radical cheia de bonecos de neve explosivos!",
+            "enemies": [
+                {
+                    "name": "Boneco Bomba",
+                    "hp": 3,
+                    "maxHp": 3
+                }
+            ]
+        },
+        {
+            "id": "scene-3",
+            "title": "O Chefão Bowser Grinch",
+            "description": "Bowser está prestes a jogar os presentes na lava!",
+            "enemies": [
+                {
+                    "name": "Bowser Grinch",
+                    "hp": 15,
+                    "maxHp": 15
+                }
+            ]
+        }
+    ]
+}
