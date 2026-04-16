@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+@theme {
+    --color-primary: #3b82f6;
+    --animate-bounce-slow: bounce 3s infinite;
+}

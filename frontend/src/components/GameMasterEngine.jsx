@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Swords, MessageSquare, Loader2, BookOpen, Upload, Edit } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Swords, MessageSquare, Loader2, BookOpen, Upload, Edit, Save, Play } from 'lucide-react';
 import ActiveHeroCard from './ActiveHeroCard';
+
 
 export default function GameMasterEngine({ heroes, onEditAdventure }) {
     const [selectedHeroes, setSelectedHeroes] = useState([]);
@@ -17,10 +18,73 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
     const [savedAdventures, setSavedAdventures] = useState([]);
     const [llmProvider, setLlmProvider] = useState("gemini"); // "local" or "gemini"
     const [pendingEnemyAttack, setPendingEnemyAttack] = useState(null); // { targetId, targetName }
+    const [savedSession, setSavedSession] = useState(null);
 
-    React.useEffect(() => {
+    // Load saved session from backend on mount
+    useEffect(() => {
         fetchAdventures();
+        fetchSession();
     }, []);
+
+    const fetchSession = async () => {
+        try {
+            const res = await fetch('/api/session');
+            if (res.ok) {
+                const data = await res.json();
+                if (data && data.selectedHeroes && data.selectedHeroes.length > 0) {
+                    console.log("Session loaded:", data);
+                    setSavedSession(data);
+                }
+            }
+        } catch (e) {
+            console.error("Failed to load session", e);
+        }
+    };
+
+    // Save session to backend
+    const saveSession = async () => {
+        const session = {
+            selectedHeroes,
+            enemy,
+            currentAdventure,
+            currentSceneIndex,
+            battleLog,
+            generatedPrompt,
+            timestamp: new Date().toISOString()
+        };
+
+        try {
+            await fetch('/api/session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(session)
+            });
+            setSavedSession(session);
+            alert("Sessão salva com sucesso no servidor!");
+        } catch (e) {
+            console.error("Failed to save session", e);
+            alert("Erro ao salvar sessão!");
+        }
+    };
+
+    const loadSession = (session) => {
+        setSelectedHeroes(session.selectedHeroes);
+        setEnemy(session.enemy);
+        setCurrentAdventure(session.currentAdventure);
+        setCurrentSceneIndex(session.currentSceneIndex);
+        setBattleLog(session.battleLog || []);
+        setGeneratedPrompt(session.generatedPrompt || "");
+        setGameState('battle');
+    };
+
+    const clearSession = async () => {
+        try {
+            await fetch('/api/session', { method: 'DELETE' });
+            setSavedSession(null);
+        } catch (e) {
+            console.error("Failed to clear session", e);
+        }
+    };
 
     const fetchAdventures = async () => {
         try {
@@ -111,7 +175,9 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
     const healHero = (id, amount) => {
         setSelectedHeroes(prev => prev.map(h => {
             if (h.id === id) {
-                const newHp = Math.min(h.max_hp, h.current_hp + amount);
+                const max = h.max_hp || h.maxHp || 10;
+                const current = h.current_hp !== undefined ? h.current_hp : max;
+                const newHp = Math.min(max, current + amount);
                 const updatedHero = { ...h, current_hp: newHp };
                 // Persist to backend
                 fetch(`/api/heroes/${id}`, {
@@ -125,18 +191,31 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
         }));
     };
 
+    // Helper to update hero state locally
+    const updateHero = (id, updates) => {
+        setSelectedHeroes(prev => prev.map(h => h.id === id ? { ...h, ...updates } : h));
+    };
+
+    const consumeAp = (hero, amount = 1) => {
+        updateHero(hero.id, { current_ap: Math.max(0, (hero.current_ap || 0) - amount) });
+    };
+
     // Batalha: Lógica de Estado
     const handleHeroAction = (heroId, actionType, attribute, rollValue) => {
+        const hero = selectedHeroes.find(h => h.id === heroId);
+        const bonusDamage = hero?.attackBonus || 0;
+
         const success = rollValue >= 4;
-        const crit = rollValue >= getDieMax(attribute);
+        const crit = rollValue >= getDieMax(attribute.toString().includes('d') ? attribute : 'd6');
         let damage = 0;
         let logMsg = "";
 
         if (actionType === 'attack') {
             if (success) {
-                damage = crit ? 2 : 1;
+                damage = (crit ? 2 : 1) + bonusDamage;
                 setEnemy(prev => ({ ...prev, hp: Math.max(0, prev.hp - damage) }));
-                logMsg = `${getHeroName(heroId)} atacou e causou ${damage} de dano!${crit ? ' CRÍTICO!' : ''}`;
+                logMsg = `${getHeroName(heroId)} atacou e causou ${damage} de dano!${crit ? ' CRÍTICO!' : ''}${bonusDamage > 0 ? ' (Boostado!)' : ''}`;
+                if (bonusDamage > 0) updateHero(heroId, { attackBonus: 0 });
             } else {
                 logMsg = `${getHeroName(heroId)} atacou mas errou!`;
             }
@@ -145,6 +224,13 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
                 logMsg = `${getHeroName(heroId)} se defendeu com sucesso!`;
             } else {
                 logMsg = `${getHeroName(heroId)} tentou se defender mas falhou.`;
+            }
+        } else if (actionType === 'boost') {
+            if (success) {
+                updateHero(heroId, { attackBonus: 1 });
+                logMsg = `${getHeroName(heroId)} usou ${attribute} e está mais forte! (+1 Dano)`;
+            } else {
+                logMsg = `${getHeroName(heroId)} tentou se fortalecer mas falhou.`;
             }
         } else if (actionType === 'cure_self') {
             if (success) {
@@ -155,7 +241,6 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
                 logMsg = `${getHeroName(heroId)} tentou se curar mas falhou.`;
             }
         } else if (actionType === 'cure_target') {
-            // For simplicity, heal the hero with lowest HP (or self if alone)
             const targetHero = selectedHeroes.filter(h => h.current_hp > 0 && h.current_hp < h.max_hp)
                 .sort((a, b) => a.current_hp - b.current_hp)[0];
             if (success && targetHero) {
@@ -175,12 +260,40 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
             } else {
                 logMsg = `${getHeroName(heroId)} tentou curar o grupo mas falhou.`;
             }
-        } else if (actionType === 'skill') {
-            // Skill always succeeds (rollValue = 99)
-            updateHeroStat(heroId, 'current_ap', -1);
-            damage = 2;
+        } else if (actionType === 'skill' || actionType === 'special_attack') {
+            consumeAp(hero);
+            damage = 2 + bonusDamage;
             setEnemy(prev => ({ ...prev, hp: Math.max(0, prev.hp - damage) }));
-            logMsg = `${getHeroName(heroId)} usou Poder Especial! (${damage} dano)`;
+            logMsg = `${getHeroName(heroId)} usou ${attribute}! (${damage} dano)${bonusDamage > 0 ? ' (Boostado!)' : ''}`;
+            if (bonusDamage > 0) updateHero(heroId, { attackBonus: 0 });
+        } else if (actionType === 'special_defense') {
+            consumeAp(hero);
+            logMsg = `${getHeroName(heroId)} usou ${attribute}! (Defesa aumentada)`;
+        } else if (actionType === 'special_boost') {
+            consumeAp(hero);
+            setSelectedHeroes(prev => prev.map(h => ({ ...h, attackBonus: 1 })));
+            logMsg = `${getHeroName(heroId)} usou ${attribute}! TODOS ganharam +1 de Dano!`;
+        } else if (actionType === 'special_cure_self') {
+            consumeAp(hero);
+            const healAmount = 3;
+            healHero(heroId, healAmount);
+            logMsg = `${getHeroName(heroId)} usou ${attribute}! (+${healAmount} HP)`;
+        } else if (actionType === 'special_cure_target') {
+            consumeAp(hero);
+            const targetHero = selectedHeroes.filter(h => h.current_hp > 0 && h.current_hp < h.max_hp)
+                .sort((a, b) => a.current_hp - b.current_hp)[0];
+            if (targetHero) {
+                const healAmount = 3;
+                healHero(targetHero.id, healAmount);
+                logMsg = `${getHeroName(heroId)} usou ${attribute} em ${targetHero.name}! (+${healAmount} HP)`;
+            } else {
+                logMsg = `${getHeroName(heroId)} usou ${attribute} mas não havia aliados feridos.`;
+            }
+        } else if (actionType === 'special_cure_group') {
+            consumeAp(hero);
+            const healAmount = 2;
+            selectedHeroes.forEach(h => healHero(h.id, healAmount));
+            logMsg = `${getHeroName(heroId)} usou ${attribute}! (Grupo +${healAmount} HP)`;
         }
 
         addLog(logMsg, success ? "success" : "fail");
@@ -346,8 +459,49 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
     if (gameState === 'setup') {
         return (
             <div className="animate-fade-in">
+                {/* Saved Session - Most Prominent */}
+                {savedSession && (
+                    <div className="bg-gradient-to-r from-cyan-900/50 to-blue-900/50 border-2 border-cyan-500 p-6 rounded-xl mb-6 shadow-lg">
+                        <h3 className="text-cyan-300 font-bold text-xl mb-3 flex items-center gap-2 font-display">
+                            <Play size={20} /> Continuar Sessão Anterior
+                        </h3>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                            <div className="bg-slate-900/50 rounded-lg p-3">
+                                <p className="text-[10px] text-slate-500 uppercase">Heróis</p>
+                                <p className="text-white font-bold">{savedSession.selectedHeroes?.length || 0}</p>
+                            </div>
+                            <div className="bg-slate-900/50 rounded-lg p-3">
+                                <p className="text-[10px] text-slate-500 uppercase">Aventura</p>
+                                <p className="text-cyan-400 font-bold text-sm truncate">{savedSession.currentAdventure?.title || 'Aventura Livre'}</p>
+                            </div>
+                            <div className="bg-slate-900/50 rounded-lg p-3">
+                                <p className="text-[10px] text-slate-500 uppercase">Inimigo</p>
+                                <p className="text-red-400 font-bold">{savedSession.enemy?.name} ({savedSession.enemy?.hp}/{savedSession.enemy?.maxHp})</p>
+                            </div>
+                            <div className="bg-slate-900/50 rounded-lg p-3">
+                                <p className="text-[10px] text-slate-500 uppercase">Salvo em</p>
+                                <p className="text-slate-300 text-sm">{new Date(savedSession.timestamp).toLocaleString('pt-BR')}</p>
+                            </div>
+                        </div>
+                        <div className="flex gap-2">
+                            <button
+                                onClick={() => loadSession(savedSession)}
+                                className="flex-1 py-3 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg font-bold cursor-pointer transition-colors flex items-center justify-center gap-2 text-lg"
+                            >
+                                <Play size={20} /> CONTINUAR SESSÃO
+                            </button>
+                            <button
+                                onClick={clearSession}
+                                className="px-6 py-3 bg-red-700 hover:bg-red-600 text-white rounded-lg font-bold cursor-pointer transition-colors"
+                            >
+                                Descartar
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 <div className="flex justify-between items-center mb-4">
-                    <h2 className="text-2xl text-cyan-300 font-bold font-display">Configuração da Sessão</h2>
+                    <h2 className="text-2xl text-cyan-300 font-bold font-display">{savedSession ? 'Ou Iniciar Nova Sessão' : 'Configuração da Sessão'}</h2>
                     <div className="flex gap-2">
                         {savedAdventures.length > 0 && (
                             <select
@@ -432,30 +586,17 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
                     </div>
                 </div>
 
-                <div className="bg-slate-800 p-4 rounded-xl border border-slate-700 mb-6">
-                    <h3 className="text-red-400 font-bold mb-2">2. Configure o Inimigo Inicial</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <input type="text" placeholder="Nome (ex: Bowser)" className="bg-slate-900 border border-slate-600 rounded p-2 text-white"
-                            value={enemy.name} onChange={e => setEnemy({ ...enemy, name: e.target.value })} />
-                        <div className="flex items-center gap-2">
-                            <label className="text-white">HP:</label>
-                            <input type="number" className="bg-slate-900 border border-slate-600 rounded p-2 w-20 text-white"
-                                value={enemy.maxHp} onChange={e => setEnemy({ ...enemy, maxHp: parseInt(e.target.value), hp: parseInt(e.target.value) })} />
-                        </div>
-                    </div>
-                </div>
-
                 <button onClick={startBattle} className="w-full py-4 bg-green-600 rounded-xl font-bold text-xl hover:bg-green-500 transition shadow-lg text-white cursor-pointer font-display tracking-widest">
-                    INICIAR AVENTURA
+                    INICIAR NOVA AVENTURA
                 </button>
             </div>
         );
     }
 
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-in h-[calc(100vh-140px)]">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-in h-auto lg:h-[calc(100vh-140px)]">
             {/* COLUNA 1: BATALHA VISUAL */}
-            <div className="lg:col-span-2 flex flex-col gap-4 h-full">
+            <div className="lg:col-span-2 flex flex-col gap-4 h-[600px] lg:h-full">
 
                 {/* Scrollable Area */}
                 <div className="flex-1 overflow-y-auto pr-2 space-y-4">
@@ -517,55 +658,57 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
                             />
                         ))}
                     </div>
-                </div>
+                </div >
 
                 {/* Controles do Mestre - Fixed at bottom */}
-                <div className="bg-slate-800 p-4 rounded-xl border border-slate-600 shadow-lg flex-shrink-0">
+                < div className="bg-slate-800 p-4 rounded-xl border border-slate-600 shadow-lg flex-shrink-0" >
                     <h4 className="text-sm font-bold text-slate-400 uppercase mb-2">Controles do Mestre</h4>
 
                     {/* Pending Enemy Attack - Dodge Roll UI */}
-                    {pendingEnemyAttack ? (
-                        <div className="bg-red-900/50 border-2 border-red-500 rounded-lg p-4 mb-3 animate-pulse">
-                            <p className="text-yellow-300 font-bold text-lg mb-2">
-                                ⚔️ {enemy.name} ataca {pendingEnemyAttack.targetName}!
-                            </p>
-                            <p className="text-slate-300 text-sm mb-3">
-                                Role o dado de esquiva ({pendingEnemyAttack.targetMobilidade}) e digite o resultado:
-                            </p>
-                            <div className="flex gap-2 items-center">
-                                <input
-                                    type="number"
-                                    id="dodgeRollInput"
-                                    placeholder="Resultado do dado"
-                                    className="flex-1 bg-slate-900 border-2 border-yellow-500 rounded-lg px-4 py-2 text-white text-lg font-bold text-center"
-                                    min="1"
-                                    max="12"
-                                    onKeyDown={e => {
-                                        if (e.key === 'Enter') {
-                                            const val = parseInt(e.target.value);
+                    {
+                        pendingEnemyAttack ? (
+                            <div className="bg-red-900/50 border-2 border-red-500 rounded-lg p-4 mb-3 animate-pulse">
+                                <p className="text-yellow-300 font-bold text-lg mb-2">
+                                    ⚔️ {enemy.name} ataca {pendingEnemyAttack.targetName}!
+                                </p>
+                                <p className="text-slate-300 text-sm mb-3">
+                                    Role o dado de esquiva ({pendingEnemyAttack.targetMobilidade}) e digite o resultado:
+                                </p>
+                                <div className="flex gap-2 items-center">
+                                    <input
+                                        type="number"
+                                        id="dodgeRollInput"
+                                        placeholder="Resultado do dado"
+                                        className="flex-1 bg-slate-900 border-2 border-yellow-500 rounded-lg px-4 py-2 text-white text-lg font-bold text-center"
+                                        min="1"
+                                        max="12"
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') {
+                                                const val = parseInt(e.target.value);
+                                                if (!isNaN(val)) {
+                                                    resolveEnemyAttack(val);
+                                                    e.target.value = '';
+                                                }
+                                            }
+                                        }}
+                                    />
+                                    <button
+                                        onClick={() => {
+                                            const input = document.getElementById('dodgeRollInput');
+                                            const val = parseInt(input.value);
                                             if (!isNaN(val)) {
                                                 resolveEnemyAttack(val);
-                                                e.target.value = '';
+                                                input.value = '';
                                             }
-                                        }
-                                    }}
-                                />
-                                <button
-                                    onClick={() => {
-                                        const input = document.getElementById('dodgeRollInput');
-                                        const val = parseInt(input.value);
-                                        if (!isNaN(val)) {
-                                            resolveEnemyAttack(val);
-                                            input.value = '';
-                                        }
-                                    }}
-                                    className="px-6 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg font-bold cursor-pointer transition-colors"
-                                >
-                                    Confirmar Esquiva
-                                </button>
+                                        }}
+                                        className="px-6 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg font-bold cursor-pointer transition-colors"
+                                    >
+                                        Confirmar Esquiva
+                                    </button>
+                                </div>
                             </div>
-                        </div>
-                    ) : null}
+                        ) : null
+                    }
 
                     <div className="flex gap-2">
                         <button
@@ -575,19 +718,25 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
                                 ? 'bg-slate-700 border-slate-500 cursor-not-allowed opacity-50'
                                 : 'bg-red-700 hover:bg-red-600 border-red-500'}`}
                         >
-                            Turno do Inimigo (Atacar)
+                            Turno do Inimigo
+                        </button>
+                        <button
+                            onClick={saveSession}
+                            className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 text-white rounded font-bold cursor-pointer transition-colors border border-cyan-500 flex items-center gap-1"
+                        >
+                            <Save size={14} /> Salvar
                         </button>
                         <button onClick={() => setGameState('setup')} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded font-bold cursor-pointer transition-colors border border-slate-500">
-                            Encerrar
+                            Sair
                         </button>
                     </div>
-                </div>
-            </div>
+                </div >
+            </div >
 
             {/* COLUNA 2: LLM PROMPT & LOGS */}
-            <div className="flex flex-col gap-4 h-full">
-                {/* Prompt Generator Box */}
-                <div className="bg-black/40 p-4 rounded-xl border border-cyan-900/50 flex flex-col flex-1 max-h-[50%] min-h-[200px] shadow-lg">
+            < div className="flex flex-col gap-4 h-full overflow-hidden" >
+                {/* Prompt Generator Box - Fixed height */}
+                < div className="bg-black/40 p-4 rounded-xl border border-cyan-900/50 flex flex-col h-[200px] shadow-lg flex-shrink-0" >
                     <div className="flex justify-between items-center mb-2">
                         <h4 className="text-cyan-400 font-bold flex items-center gap-2 uppercase tracking-wider text-xs"><MessageSquare size={14} /> Narrativa (IA)</h4>
                         <div className="flex gap-2">
@@ -598,14 +747,14 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
                     <textarea
                         readOnly
                         value={generatedPrompt}
-                        className="w-full flex-1 bg-slate-900 text-cyan-100 text-sm p-3 rounded border border-slate-700 resize-none focus:outline-none font-body leading-relaxed"
+                        className="w-full flex-1 bg-slate-900 text-cyan-100 text-sm p-3 rounded border border-slate-700 resize-none focus:outline-none font-body leading-relaxed overflow-y-auto"
                         placeholder="A narrativa da IA aparecerá aqui..."
                     ></textarea>
-                </div>
+                </div >
 
-                {/* Log de Batalha */}
-                <div className="bg-slate-900 p-4 rounded-xl border border-slate-700 flex flex-col flex-1 overflow-hidden shadow-lg">
-                    <h4 className="text-slate-400 font-bold text-xs mb-2 uppercase tracking-widest">Histórico</h4>
+                {/* Log de Batalha - Flexible with scroll */}
+                < div className="bg-slate-900 p-4 rounded-xl border border-slate-700 flex flex-col flex-1 overflow-hidden shadow-lg min-h-0" >
+                    <h4 className="text-slate-400 font-bold text-xs mb-2 uppercase tracking-widest flex-shrink-0">Histórico</h4>
                     <div className="overflow-y-auto flex-1 space-y-2 pr-2 scrollbar-thin scrollbar-thumb-slate-700">
                         {battleLog.map((log, i) => (
                             <div key={i} className={`text-sm p-2 rounded border-l-4 ${log.type === 'success' ? 'border-green-500 bg-green-900/20 text-green-200' :
@@ -618,8 +767,8 @@ export default function GameMasterEngine({ heroes, onEditAdventure }) {
                             </div>
                         ))}
                     </div>
-                </div>
-            </div>
-        </div>
+                </div >
+            </div >
+        </div >
     );
 }

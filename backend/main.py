@@ -62,6 +62,23 @@ async def save_adventure(adventure: Adventure):
     engine.save_adventure(adventure)
     return adventure
 
+# --- SESSION ENDPOINTS ---
+from models import GameSession
+
+@app.get("/api/session", response_model=Optional[GameSession])
+async def get_session():
+    return engine.load_session()
+
+@app.post("/api/session", response_model=GameSession)
+async def update_session(session: GameSession):
+    engine.save_session(session.model_dump())
+    return session
+
+@app.delete("/api/session")
+async def delete_session():
+    engine.clear_session()
+    return {"status": "cleared"}
+
 # --- ASSETS & LLM ---
 @app.post("/api/upload")
 async def upload_file(file: UploadFile = File(...)):
@@ -113,4 +130,4 @@ async def health_check():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8005)

@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>As Aventuras em Pudimândia</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap');
+
+        :root {
+            --bg-color: #FFF0F5; /* Lavanda suave */
+            --panel-bg: #FFFFFF;
+            --primary: #FFB7B2; /* Rosa Salmão */
+            --secondary: #B5EAD7; /* Menta */
+            --accent: #C7CEEA; /* Azul Peruca */
+            --text: #6D6875;
+            --grid-size: 50px;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        /* --- Interface Principal --- */
+        #game-wrapper {
+            background: var(--panel-bg);
+            padding: 20px;
+            border-radius: 30px;
+            box-shadow: 0 10px 30px rgba(181, 101, 118, 0.2);
+            width: 95%;
+            max-width: 800px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            position: relative;
+        }
+
+        header {
+            text-align: center;
+        }
+
+        h1 {
+            margin: 0;
+            color: var(--primary);
+            font-size: 1.8rem;
+            text-shadow: 2px 2px 0 #fff;
+        }
+
+        .subtitle {
+            font-size: 0.9rem;
+            color: #999;
+        }
+
+        /* --- O Mundo do Jogo (Grid) --- */
+        #viewport {
+            width: 350px; /* 7 tiles * 50px */
+            height: 350px;
+            background-color: #E2F0CB;
+            border-radius: 15px;
+            border: 5px solid var(--primary);
+            position: relative;
+            overflow: hidden;
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            grid-template-rows: repeat(7, 1fr);
+        }
+
+        .tile {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            position: relative;
+        }
+
+        /* Estilos de Terreno */
+        .grass { background-color: #E2F0CB; }
+        .water { background-color: #BAE1FF; }
+        .path  { background-color: #FFFDF0; }
+        .floor { background-color: #FFE5D9; border: 1px dashed #FFB7B2; }
+        .wall  { background-color: #957DAD; border-radius: 4px; }
+        .rug   { background-color: #FF9AA2; border-radius: 50%; width: 80%; height: 80%; margin: 10%; }
+
+        /* O Jogador */
+        #player {
+            width: var(--grid-size);
+            height: var(--grid-size);
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            filter: drop-shadow(0 4px 2px rgba(0,0,0,0.1));
+        }
+
+        .bounce {
+            animation: bounce 0.8s infinite alternate;
+        }
+
+        @keyframes bounce {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(-5px); }
+        }
+
+        /* --- Caixa de Diálogo --- */
+        #dialogue-box {
+            width: 100%;
+            height: 80px;
+            background-color: #FFF;
+            border: 2px solid var(--accent);
+            border-radius: 15px;
+            padding: 10px 15px;
+            display: flex;
+            align-items: center;
+            font-size: 0.95rem;
+            line-height: 1.4;
+        }
+
+        .npc-name {
+            font-weight: bold;
+            color: var(--primary);
+            margin-right: 5px;
+        }
+
+        /* --- Controles --- */
+        #controls-area {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .d-pad {
+            display: grid;
+            grid-template-columns: repeat(3, 50px);
+            gap: 5px;
+        }
+
+        button {
+            width: 50px;
+            height: 50px;
+            border: none;
+            border-radius: 12px;
+            background-color: var(--secondary);
+            color: #fff;
+            font-size: 20px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #88cba8;
+            transition: transform 0.1s;
+        }
+
+        button:active {
+            transform: translateY(4px);
+            box-shadow: none;
+        }
+
+        button.action-btn {
+            width: 120px;
+            background-color: var(--primary);
+            box-shadow: 0 4px 0 #e09894;
+            font-weight: 600;
+            font-size: 16px;
+            font-family: 'Fredoka', sans-serif;
+        }
+
+        button.action-btn:hover {
+            background-color: #ffc1bc;
+        }
+
+        /* Inventário */
+        #inventory {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: #fff;
+            padding: 5px 10px;
+            border-radius: 20px;
+            border: 2px solid var(--secondary);
+            font-size: 0.8rem;
+        }
+
+        /* Responsividade */
+        @media (max-width: 600px) {
+            #viewport {
+                width: 300px; /* um pouco menor no mobile */
+                height: 300px;
+            }
+            :root { --grid-size: 42.8px; } /* Ajuste calc */
+            #game-wrapper { padding: 10px; width: 100%; box-shadow: none; }
+            h1 { font-size: 1.5rem; }
+            #controls-area { flex-direction: column-reverse; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <div id="inventory">🎒 Mochila: <span id="item-list">Vazia</span></div>
+        
+        <header>
+            <h1>Pudimândia 🍮</h1>
+            <div class="subtitle" id="location-name">Mapa Mundi</div>
+        </header>
+
+        <div id="viewport">
+            <!-- Grid será gerado aqui -->
+            <div id="player" class="bounce">🐱</div>
+        </div>
+
+        <div id="dialogue-box">
+            <span id="dialogue-text">Bem-vindo! Use as setas para explorar o mundo fofo.</span>
+        </div>
+
+        <div id="controls-area">
+            <button class="action-btn" onclick="interact()">✨ Tocar</button>
+            <div class="d-pad">
+                <div></div>
+                <button onclick="move(0, -1)">⬆️</button>
+                <div></div>
+                <button onclick="move(-1, 0)">⬅️</button>
+                <button onclick="move(0, 1)">⬇️</button>
+                <button onclick="move(1, 0)">➡️</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURAÇÃO E DADOS ---
+
+        const TILE_SIZE = 50; // Tamanho base para cálculos, visual ajustado no CSS
+        
+        // Estado do Jogo
+        const state = {
+            map: 'overworld',
+            x: 3,
+            y: 3,
+            inventory: [],
+            questStatus: 0 // 0: Sem missão, 1: Iniciada, 2: Completada
+        };
+
+        // Definição dos Mapas
+        // Legenda Visual: 
+        // . (Grama/Chão), # (Parede/Montanha), ~ (Água)
+        // P (Portal), N (NPC), I (Item)
+        const maps = {
+            overworld: {
+                name: "Campos de Açúcar",
+                width: 7,
+                height: 7,
+                data: [
+                    "###...#",
+                    "#P#...#", // P leva à Floresta
+                    "#.....#",
+                    ".......", // Centro
+                    "...~...",
+                    "P..~...", // P leva à Vila
+                    "##~~~##"
+                ],
+                portals: {
+                    '1,1': { target: 'forest', x: 3, y: 5 },
+                    '5,0': { target: 'village', x: 3, y: 5 }
+                },
+                styles: {
+                    '.': 'grass', '#': 'wall', '~': 'water'
+                },
+                objects: {
+                    '1,1': '🌲', // Entrada Floresta
+                    '5,0': '🏠', // Entrada Vila
+                    '4,4': '🦆', // Pato no lago
+                    '0,0': '🏔️', '1,0': '🏔️', '2,0': '🏔️', '6,0': '🏔️'
+                }
+            },
+            village: {
+                name: "Vila Biscoito",
+                width: 7,
+                height: 7,
+                data: [
+                    "#######",
+                    "#N....#", // N = Padeiro
+                    "#..I..#", // I = Mesa/Item decorativo
+                    "#.....#",
+                    "#.....#",
+                    "#..P..#", // Saída
+                    "#######"
+                ],
+                portals: {
+                    '5,3': { target: 'overworld', x: 0, y: 5 }
+                },
+                styles: {
+                    '.': 'floor', '#': 'wall', 'P': 'floor'
+                },
+                objects: {
+                    '1,1': '👨‍🍳', // NPC Padeiro
+                    '2,3': '🪑', // Cadeira
+                    '5,3': '🔻'  // Tapete saída
+                },
+                npcs: {
+                    '1,1': {
+                        name: "Sr. Cookie",
+                        dialogue: () => {
+                            if (state.inventory.includes("Morango Mágico")) {
+                                state.questStatus = 2;
+                                state.inventory = state.inventory.filter(i => i !== "Morango Mágico");
+                                state.inventory.push("Bolo Delicioso");
+                                updateInventoryUI();
+                                return "Oh! Encontraste o morango! Aqui está um bolo de agradecimento! 🎂";
+                            } else if (state.inventory.includes("Bolo Delicioso")) {
+                                return "Aproveite o bolo, gatinho!";
+                            } else {
+                                state.questStatus = 1;
+                                return "Olá! Podes ir à floresta buscar um Morango Mágico para o meu bolo?";
+                            }
+                        }
+                    }
+                }
+            },
+            forest: {
+                name: "Bosque Encantado",
+                width: 7,
+                height: 7,
+                data: [
+                    "#######",
+                    "#...I.#", // I = Morango
+                    "#.###.#",
+                    "#.#...#",
+                    "#...#.#",
+                    "#..P..#", // Saída
+                    "#######"
+                ],
+                portals: {
+                    '5,3': { target: 'overworld', x: 1, y: 1 }
+                },
+                styles: {
+                    '.': 'grass', '#': 'wall', 'P': 'path'
+                },
+                objects: {
+                    '1,4': '🍓', // O Item
+                    '5,3': '🔻',
+                    '2,2': '🌳', '2,3': '🌳', '2,4': '🌳',
+                    '4,4': '🍄'
+                },
+                items: {
+                    '1,4': { name: "Morango Mágico", type: "collect" }
+                }
+            }
+        };
+
+        // --- MOTOR DO JOGO ---
+
+        const viewport = document.getElementById('viewport');
+        const playerEl = document.getElementById('player');
+        const dialogueText = document.getElementById('dialogue-text');
+        const locationTitle = document.getElementById('location-name');
+
+        function init() {
+            renderMap();
+            updatePlayerPosition();
+        }
+
+        function renderMap() {
+            const currentMap = maps[state.map];
+            locationTitle.innerText = currentMap.name;
+            
+            // Limpa o grid (mantendo o jogador)
+            const tiles = Array.from(viewport.querySelectorAll('.tile'));
+            tiles.forEach(tile => tile.remove());
+
+            // Cria o grid
+            for (let y = 0; y < currentMap.height; y++) {
+                const row = currentMap.data[y];
+                for (let x = 0; x < currentMap.width; x++) {
+                    const char = row[x];
+                    const tile = document.createElement('div');
+                    tile.className = 'tile';
+                    
+                    // Define o estilo base (grama, água, chão)
+                    let styleClass = currentMap.styles[char] || 'grass';
+                    // Se for Portal (P) ou NPC (N), usa o estilo do chão embaixo dele (normalmente '.')
+                    if (['P', 'N', 'I'].includes(char)) {
+                        styleClass = currentMap.styles['.'] || 'grass';
+                    }
+                    tile.classList.add(styleClass);
+
+                    // Adiciona objeto visual (Emoji)
+                    const key = `${y},${x}`;
+                    if (currentMap.objects && currentMap.objects[key]) {
+                        // Se for um item coletável e já foi pego, não renderiza
+                        const itemData = currentMap.items ? currentMap.items[key] : null;
+                        if (!itemData || !state.inventory.includes(itemData.name)) {
+                            tile.innerText = currentMap.objects[key];
+                        }
+                    }
+
+                    viewport.appendChild(tile);
+                }
+            }
+        }
+
+        function updatePlayerPosition() {
+            // Move o elemento do jogador via CSS Transform
+            // Em mobile, o grid-size muda, então usamos % para ser seguro
+            const xPercent = state.x * 100; 
+            const yPercent = state.y * 100;
+            playerEl.style.transform = `translate(${xPercent}%, ${yPercent}%)`;
+        }
+
+        function move(dx, dy) {
+            const map = maps[state.map];
+            const newX = state.x + dx;
+            const newY = state.y + dy;
+
+            // Verifica Limites
+            if (newX < 0 || newX >= map.width || newY < 0 || newY >= map.height) return;
+
+            // Verifica Colisão (Paredes e Água)
+            const char = map.data[newY][newX];
+            if (char === '#' || char === '~') {
+                showDialogue("Bloqueado! Não consigo passar por aqui.");
+                return;
+            }
+
+            // Move
+            state.x = newX;
+            state.y = newY;
+            updatePlayerPosition();
+            
+            // Limpa diálogo ao mover
+            showDialogue("...");
+        }
+
+        function interact() {
+            const map = maps[state.map];
+            const key = `${state.y},${state.x}`;
+            const tileChar = map.data[state.y][state.x];
+
+            // 1. Portais (Mudar de Mapa)
+            if (map.portals && map.portals[key]) {
+                const portal = map.portals[key];
+                state.map = portal.target;
+                state.x = portal.x;
+                state.y = portal.y;
+                renderMap();
+                updatePlayerPosition();
+                showDialogue(`Entrando em: ${maps[portal.target].name}`);
+                return;
+            }
+
+            // 2. NPCs
+            if (map.npcs && map.npcs[key]) {
+                const npc = map.npcs[key];
+                const msg = npc.dialogue();
+                showDialogue(msg, npc.name);
+                return;
+            }
+
+            // 3. Itens
+            if (map.items && map.items[key]) {
+                const item = map.items[key];
+                if (!state.inventory.includes(item.name)) {
+                    state.inventory.push(item.name);
+                    updateInventoryUI();
+                    renderMap(); // Redesenha para remover o emoji do item
+                    showDialogue(`Você encontrou: ${item.name}!`);
+                    return;
+                }
+            }
+
+            // 4. Objetos genéricos
+            if (map.objects && map.objects[key]) {
+                const icon = map.objects[key];
+                showDialogue(`É apenas um ${icon} fofinho.`);
+                return;
+            }
+
+            showDialogue("Nada para interagir aqui.");
+        }
+
+        function showDialogue(text, speaker = null) {
+            if (speaker) {
+                dialogueText.innerHTML = `<span class="npc-name">${speaker}:</span> ${text}`;
+            } else {
+                dialogueText.innerText = text;
+            }
+        }
+
+        function updateInventoryUI() {
+            const list = document.getElementById('item-list');
+            if (state.inventory.length === 0) {
+                list.innerText = "Vazia";
+            } else {
+                list.innerText = state.inventory.join(", ");
+            }
+        }
+
+        // Controles de Teclado (Atualizado e Mais Robusto)
+        window.addEventListener('keydown', (e) => {
+            // Impede que a tela role para baixo/cima ao jogar
+            if(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+                e.preventDefault();
+            }
+
+            // Suporte para Setas e WASD (Maiúsculo ou Minúsculo)
+            const key = e.key;
+
+            if (key === 'ArrowUp' || key === 'w' || key === 'W') move(0, -1);
+            if (key === 'ArrowDown' || key === 's' || key === 'S') move(0, 1);
+            if (key === 'ArrowLeft' || key === 'a' || key === 'A') move(-1, 0);
+            if (key === 'ArrowRight' || key === 'd' || key === 'D') move(1, 0);
+            if (key === ' ' || key === 'Enter') interact();
+        });
+
+        // Inicializa
+        init();
+
+    </script>
+</body>
+</html>

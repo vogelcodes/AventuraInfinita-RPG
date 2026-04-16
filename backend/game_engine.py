@@ -74,6 +74,39 @@ class GameEngine:
                         continue
         return adventures
 
+    # Session Management
+    def save_session(self, session_data: dict):
+        file_path = f"{DATA_DIR}/active_session.json"
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump(session_data, f, indent=2)
+
+    def load_session(self) -> Optional[dict]:
+        file_path = f"{DATA_DIR}/active_session.json"
+        if not os.path.exists(file_path):
+            return None
+        with open(file_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    def clear_session(self):
+        file_path = f"{DATA_DIR}/active_session.json"
+        if os.path.exists(file_path):
+            os.remove(file_path)
+
+    def list_adventures(self) -> List[Adventure]:
+        adventures = []
+        if not os.path.exists(ADVENTURES_DIR):
+            return []
+            
+        for filename in os.listdir(ADVENTURES_DIR):
+            if filename.endswith(".json"):
+                with open(f"{ADVENTURES_DIR}/{filename}", "r", encoding="utf-8") as f:
+                    try:
+                        data = json.load(f)
+                        adventures.append(Adventure(**data))
+                    except:
+                        continue
+        return adventures
+
     def process_action(self, hero: Hero, action: ActionType, attribute_roll: int, target_difficulty: int = 4) -> ActionResult:
         # This is for manual rolls input by user
         # Logic: 4+ is success. Max die value is critical.

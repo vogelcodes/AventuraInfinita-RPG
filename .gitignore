@@ -1,24 +1,40 @@
+# Dependencies
+node_modules/
+**/node_modules/
+venv/
+**/venv/
+env/
+**/.env/
+
 # Python
-backend/venv/
-backend/__pycache__/
+__pycache__/
+**/__pycache__/
 *.pyc
 *.pyo
+*.pyd
 
-# Node
-frontend/node_modules/
-frontend/dist/
-
-# IDE
+# IDEs
 .vscode/
 .idea/
-
-# Data
-backend/data/
+*.swp
+*.swo
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Env
+# Environment & Secrets
 .env
 *.env.local
+*.env.*
+
+# Project Specific
+backend/data/
+**/data/uploads/
+dist/
+build/
+*.log
+
+# Large Assets (optional, but recommended if generated)
+Gemini_Generated_Image_*.png
+

@@ -7,7 +7,7 @@ LLM_API_BASE = "http://127.0.0.1:5000/v1"
 LLM_API_KEY = "local"
 
 # Configuration for Gemini
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 local_client = OpenAI(base_url=LLM_API_BASE, api_key=LLM_API_KEY)

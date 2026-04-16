@@ -19,28 +19,71 @@ const SelectAttr = ({ label, value, onChange, color }) => (
 );
 
 export default function HeroMaker({ onHeroCreated, initialHero = null }) {
+    // Helper to normalize skills to array of objects
+    const normalizeSkills = (skills) => {
+        if (!skills) return [];
+        if (typeof skills === 'string') {
+            return skills.split(/[,\n]/).filter(s => s.trim()).map(s => ({ name: s.trim(), type: 'Attack', isSpecial: false }));
+        }
+        if (Array.isArray(skills)) {
+            return skills.map(s => {
+                if (typeof s === 'string') return { name: s, type: 'Attack', isSpecial: false };
+                return { ...s, type: s.type || 'Attack', isSpecial: s.isSpecial || s.isSpecialAbility || false };
+            });
+        }
+        return [];
+    };
+
     const [formData, setFormData] = useState(initialHero ? {
         ...initialHero,
-        skills: Array.isArray(initialHero.skills) ? initialHero.skills.join('\n') : initialHero.skills || '',
+        skills: normalizeSkills(initialHero.skills),
     } : {
         name: '', role: '', universe: '', image_url: '', visual_prompt: '',
-        max_hp: 10, max_ap: 3, skills: '',
+        max_hp: 10, max_ap: 3, skills: [],
         attributes: { destreza: 'd6', inteligencia: 'd6', mobilidade: 'd6' }
     });
     const [loading, setLoading] = useState(false);
     const [uploading, setUploading] = useState(false);
+    const [showImport, setShowImport] = useState(false);
+    const [importText, setImportText] = useState("");
+
+    const handleImportJson = () => {
+        try {
+            const json = JSON.parse(importText);
+            const imported = {
+                name: json.name || '',
+                role: json.role || '',
+                universe: json.universe || '',
+                max_hp: json.maxHp || json.max_hp || 10,
+                max_ap: json.maxAp || json.max_ap || 3,
+                visual_prompt: json.visual_prompt || '',
+                image_url: json.image_url || '',
+                attributes: {
+                    destreza: json.attrDex || json.attributes?.destreza || 'd6',
+                    inteligencia: json.attrInt || json.attributes?.inteligencia || 'd6',
+                    mobilidade: json.attrMob || json.attributes?.mobilidade || 'd6'
+                },
+                skills: normalizeSkills(json.skills)
+            };
+            setFormData(imported);
+            setShowImport(false);
+            setImportText("");
+        } catch (e) {
+            alert("Erro ao ler JSON: " + e.message);
+        }
+    };
 
     // Reset loop if initialHero changes to null (create mode) or new hero
     React.useEffect(() => {
         if (initialHero) {
             setFormData({
                 ...initialHero,
-                skills: Array.isArray(initialHero.skills) ? initialHero.skills.join('\n') : initialHero.skills || '',
+                skills: normalizeSkills(initialHero.skills),
             });
         } else {
             setFormData({
                 name: '', role: '', universe: '', image_url: '', visual_prompt: '',
-                max_hp: 10, max_ap: 3, skills: '',
+                max_hp: 10, max_ap: 3, skills: [],
                 attributes: { destreza: 'd6', inteligencia: 'd6', mobilidade: 'd6' }
             });
         }
@@ -77,15 +120,9 @@ export default function HeroMaker({ onHeroCreated, initialHero = null }) {
         if (!formData.name) return alert("Nome obrigatório");
         setLoading(true);
 
-        // Convert comma/newline separated skills to array if it's a string
-        let skillsArray = [];
-        if (formData.skills) {
-            skillsArray = formData.skills.split(/[\n,]/).map(s => s.trim()).filter(s => s);
-        }
-
         const payload = {
             ...formData,
-            skills: skillsArray,
+            skills: formData.skills.map(s => ({ ...s, isSpecialAbility: s.isSpecial })), // Map isSpecial to isSpecialAbility for backend alias if needed, or stick to model
             image_url: formData.image_url || null,
             visual_prompt: formData.visual_prompt || null
         };
@@ -101,15 +138,18 @@ export default function HeroMaker({ onHeroCreated, initialHero = null }) {
                 body: JSON.stringify(payload)
             });
             if (res.ok) {
-                alert("Herói Criado!");
-                setFormData({
-                    name: '', role: '', universe: '', image_url: '', visual_prompt: '',
-                    max_hp: 10, max_ap: 3, skills: '',
-                    attributes: { destreza: 'd6', inteligencia: 'd6', mobilidade: 'd6' }
-                });
+                alert("Herói Criado/Atualizado!");
+                if (!initialHero) {
+                    setFormData({
+                        name: '', role: '', universe: '', image_url: '', visual_prompt: '',
+                        max_hp: 10, max_ap: 3, skills: [],
+                        attributes: { destreza: 'd6', inteligencia: 'd6', mobilidade: 'd6' }
+                    });
+                }
                 onHeroCreated();
             } else {
-                alert("Erro ao criar.");
+                const err = await res.json();
+                alert("Erro ao criar: " + (err.detail || JSON.stringify(err)));
             }
         } catch (e) {
             console.error(e);
@@ -119,9 +159,53 @@ export default function HeroMaker({ onHeroCreated, initialHero = null }) {
         }
     };
 
+    const addSkill = () => {
+        setFormData(prev => ({
+            ...prev,
+            skills: [...prev.skills, { name: '', type: 'Attack', isSpecial: false }]
+        }));
+    };
+
+    const removeSkill = (index) => {
+        setFormData(prev => ({
+            ...prev,
+            skills: prev.skills.filter((_, i) => i !== index)
+        }));
+    };
+
+    const updateSkill = (index, field, value) => {
+        setFormData(prev => {
+            const newSkills = [...prev.skills];
+            newSkills[index] = { ...newSkills[index], [field]: value };
+            return { ...prev, skills: newSkills };
+        });
+    };
+
     return (
         <div className="animate-fade-in bg-slate-800 p-6 rounded-2xl shadow-xl border border-slate-700 max-w-2xl mx-auto">
-            <h2 className="text-2xl text-cyan-300 mb-6 font-bold font-display">{initialHero ? "Editar Herói" : "Criar Novo Herói"}</h2>
+            <div className="flex justify-between items-center mb-6">
+                <h2 className="text-2xl text-cyan-300 font-bold font-display">{initialHero ? "Editar Herói" : "Criar Novo Herói"}</h2>
+                {!initialHero && (
+                    <button onClick={() => setShowImport(!showImport)} className="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded text-white font-bold transition border border-slate-600">
+                        {showImport ? "Cancelar Importação" : "Importar JSON"}
+                    </button>
+                )}
+            </div>
+
+            {showImport && (
+                <div className="mb-6 bg-slate-900 p-4 rounded border border-cyan-900">
+                    <p className="text-xs text-slate-400 mb-2">Cole o JSON do herói aqui:</p>
+                    <textarea
+                        className="w-full h-32 bg-slate-800 text-xs text-white p-2 border border-slate-700 rounded font-mono focus:border-cyan-500 outline-none"
+                        value={importText}
+                        onChange={e => setImportText(e.target.value)}
+                        placeholder='{ "name": "Mônica", "skills": [...] }'
+                    />
+                    <button onClick={handleImportJson} className="mt-2 w-full text-xs bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2 rounded font-bold transition">
+                        Processar e Carregar
+                    </button>
+                </div>
+            )}
             <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                     <input className="bg-slate-900 border border-slate-600 rounded p-3 w-full text-white" placeholder="Nome (ex: Sonic)" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
@@ -153,18 +237,56 @@ export default function HeroMaker({ onHeroCreated, initialHero = null }) {
 
                 <input className="bg-slate-900 border border-slate-600 rounded p-3 w-full text-white" placeholder="Visual Prompt (para IA gerar imagem futuro)" value={formData.visual_prompt} onChange={e => setFormData({ ...formData, visual_prompt: e.target.value })} />
 
-                <textarea className="bg-slate-900 border border-slate-600 rounded p-3 w-full text-white text-sm" rows="2" placeholder="Habilidades (separe por vírgula ou linha nova)" value={formData.skills} onChange={e => setFormData({ ...formData, skills: e.target.value })}></textarea>
+                {/* Dynamic Skills List */}
+                <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                        <label className="block text-xs text-slate-400">Habilidades</label>
+                        <button onClick={addSkill} className="text-xs bg-cyan-700 hover:bg-cyan-600 text-white px-2 py-1 rounded font-bold">+ Nova Habilidade</button>
+                    </div>
+
+                    {formData.skills.map((skill, idx) => (
+                        <div key={idx} className="flex gap-2 items-center bg-slate-900/50 p-2 rounded border border-slate-700">
+                            <input
+                                className="flex-1 bg-slate-900 border border-slate-600 rounded p-2 text-white text-sm"
+                                placeholder="Nome da Habilidade"
+                                value={skill.name}
+                                onChange={e => updateSkill(idx, 'name', e.target.value)}
+                            />
+                            <select
+                                className="bg-slate-800 text-white text-xs p-2 rounded border border-slate-600"
+                                value={skill.type}
+                                onChange={e => updateSkill(idx, 'type', e.target.value)}
+                            >
+                                <option value="Attack">Ataque</option>
+                                <option value="Defense">Defesa</option>
+                                <option value="Boost">Boost</option>
+                                <option value="Heal">Cura</option>
+                            </select>
+                            <label className="flex items-center gap-1 text-xs text-yellow-400 whitespace-nowrap cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    className="w-4 h-4 accent-yellow-500"
+                                    checked={skill.isSpecial}
+                                    onChange={e => updateSkill(idx, 'isSpecial', e.target.checked)}
+                                />
+                                Especial (AP)
+                            </label>
+                            <button onClick={() => removeSkill(idx)} className="text-red-500 hover:text-red-400 font-bold px-2">X</button>
+                        </div>
+                    ))}
+                    {formData.skills.length === 0 && <p className="text-xs text-slate-600 italic">Nenhuma habilidade adicionada.</p>}
+                </div>
 
                 <div className="grid grid-cols-3 gap-2">
                     <SelectAttr label="DES" value={formData.attributes.destreza} onChange={v => setFormData({ ...formData, attributes: { ...formData.attributes, destreza: v } })} color="red" />
                     <SelectAttr label="INT" value={formData.attributes.inteligencia} onChange={v => setFormData({ ...formData, attributes: { ...formData.attributes, inteligencia: v } })} color="blue" />
                     <SelectAttr label="MOB" value={formData.attributes.mobilidade} onChange={v => setFormData({ ...formData, attributes: { ...formData.attributes, mobilidade: v } })} color="green" />
                 </div>
-
-                <button onClick={handleSubmit} disabled={loading} className="w-full py-3 bg-blue-600 rounded-xl font-bold hover:bg-blue-500 text-white mt-4 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors shadow-lg">
-                    {loading ? <RefreshCw className="animate-spin" /> : <Save />} SALVAR HERÓI
-                </button>
             </div>
+
+            <button onClick={handleSubmit} disabled={loading} className="w-full py-3 bg-blue-600 rounded-xl font-bold hover:bg-blue-500 text-white mt-4 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors shadow-lg">
+                {loading ? <RefreshCw className="animate-spin" /> : <Save />} SALVAR HERÓI
+            </button>
         </div>
     );
 }
